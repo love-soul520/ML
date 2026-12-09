@@ -145,12 +145,12 @@ class PositionEncoding(nn.Module):
 class TranslationModel(nn.Module):
     def __init__(self):
         super().__init__()
-        self.cn_embedding = nn.Embedding(2749, embedding_dim=512, padding_idx=1)
-        self.en_embedding = nn.Embedding(7412, embedding_dim=512, padding_idx=1)
-        self.position_encoding = PositionEncoding(128, 512)
-        self.transformer = nn.Transformer(d_model=512, nhead=8, num_decoder_layers=6, num_encoder_layers=6,
+        self.cn_embedding = nn.Embedding(2749, embedding_dim=128, padding_idx=1)
+        self.en_embedding = nn.Embedding(7412, embedding_dim=128, padding_idx=1)
+        self.position_encoding = PositionEncoding(128, 128)
+        self.transformer = nn.Transformer(d_model=128, nhead=4, num_decoder_layers=2, num_encoder_layers=2,
                                           batch_first=True)
-        self.linear = nn.Linear(in_features=512, out_features=7412)
+        self.linear = nn.Linear(in_features=128, out_features=7412)
 
     def forward(self, inputs, tgt, src_padding_mask, tgt_mask):
         memory = self.encode(inputs, src_padding_mask)
@@ -217,18 +217,18 @@ def predict():
         en_token = EnglishTokenizer(en_tokenizer)
         cn_ids = cn_tokens.encode(user_input)
         inputs = torch.tensor([cn_ids]).to(device)
-        memory = model.encode(inputs,inputs == 1)
+        memory = model.encode(inputs, inputs == 1)
         decoder_input = torch.full(size=(inputs.shape[0], 1), fill_value=2).to(device)
         is_finished = torch.full(size=(inputs.shape[0],), fill_value=False).to(device)
         for i in range(128):
             tgt_mask = model.transformer.generate_square_subsequent_mask(decoder_input.shape[1]).to(device)
-            outputs = model.decode(memory,decoder_input,tgt_mask,inputs == 1)
+            outputs = model.decode(memory, decoder_input, tgt_mask, inputs == 1)
             outputs = model.linear(outputs)
             next_token_ids = torch.argmax(outputs, dim=-1)
-            next_token_ids = next_token_ids[:,-1:]
+            next_token_ids = next_token_ids[:, -1:]
             generated_ids.append(next_token_ids)
             is_finished |= (next_token_ids.squeeze(1) == 3)
-            decoder_input = torch.cat([decoder_input,next_token_ids],dim=-1)
+            decoder_input = torch.cat([decoder_input, next_token_ids], dim=-1)
             if is_finished.all():
                 break
         generated_tensor = torch.cat(generated_ids, dim=1)
@@ -239,6 +239,8 @@ def predict():
                 generated_list[i] = sentence_ids[:index]
         for i in generated_list:
             print(en_token.decode(i))
+
+
 def evaluate():
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     model = TranslationModel().to(device)
@@ -246,15 +248,15 @@ def evaluate():
     dataset_train = get_dataloader(train=False)
 
     model.eval()
-    generated_tensor=[]
-    references= []
+    generated_tensor = []
+    references = []
     with torch.no_grad():
-        for batch_idx,(inputs, targets) in enumerate(dataset_train):
+        for batch_idx, (inputs, targets) in enumerate(dataset_train):
             print(f"评估进度：{batch_idx + 1}/{len(dataset_train)}")
             generated_ids = []
             inputs = inputs.to(device=device)
             targets = targets.to(device=device)
-            memory = model.encode(inputs,inputs == 1)
+            memory = model.encode(inputs, inputs == 1)
             decoder_input = torch.full(size=(inputs.shape[0], 1), fill_value=2).to(device)
             is_finished = torch.full(size=(inputs.shape[0],), fill_value=False).to(device)
             for i in range(128):
@@ -274,10 +276,9 @@ def evaluate():
             if 3 in sentence_ids:
                 eos_pos = sentence_ids.index(3)
                 generated_tensor[i] = sentence_ids[:eos_pos]
-        return corpus_bleu(references,generated_tensor)
-
-
+        print(corpus_bleu(references, generated_tensor))
+        return corpus_bleu(references, generated_tensor)
 
 
 if __name__ == '__main__':
-    print(evaluate())
+    predict()
